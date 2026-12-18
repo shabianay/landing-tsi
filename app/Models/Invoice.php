@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Invoice extends Model
 {
@@ -14,6 +16,13 @@ class Invoice extends Model
 
     /** Largest amount the DECIMAL(15,2) money columns can hold. */
     public const MAX_AMOUNT = 9999999999999;
+
+    /** Ways to group the invoice list (value => label in the filter). */
+    public const GROUPINGS = [
+        'client' => 'Kelompokkan per klien',
+        'month' => 'Kelompokkan per bulan',
+        'status' => 'Kelompokkan per status',
+    ];
 
     protected $fillable = [
         'order_client_id', 'order_id', 'invoice_number', 'invoice_date', 'client_name', 'client_address',
@@ -245,10 +254,15 @@ class Invoice extends Model
     /** Filter by the status shown in the list (per document, like the badge). */
     public function scopePaymentStatus(Builder $query, string $status): Builder
     {
-        $due = self::amountDueSql();
-        $documentStatus = "(CASE WHEN {$due} <= 0 OR invoices.paid_amount >= {$due} THEN 'paid' WHEN invoices.paid_amount > 0 THEN 'partial' ELSE 'unpaid' END)";
+        return $query->whereRaw(self::documentStatusSql() . ' = ?', [$status]);
+    }
 
-        return $query->whereRaw($documentStatus . ' = ?', [$status]);
+    /** SQL version of document_status. */
+    private static function documentStatusSql(): string
+    {
+        $due = self::amountDueSql();
+
+        return "(CASE WHEN {$due} <= 0 OR invoices.paid_amount >= {$due} THEN 'paid' WHEN invoices.paid_amount > 0 THEN 'partial' ELSE 'unpaid' END)";
     }
 
     /**
@@ -274,6 +288,74 @@ class Invoice extends Model
             'paid' => (float) $row->paid,
             'unpaid' => ['total' => (float) $row->unpaid_total, 'count' => (int) $row->unpaid_count],
         ];
+    }
+
+    /**
+     * One number per client, for grouping. Invoices without a client link (deleted client,
+     * imported data) join the client with the same name; if there is none, invoices sharing
+     * that name form their own group (negative, so it never equals a client id).
+     */
+    private static function clientKeySql(): string
+    {
+        $name = 'LOWER(TRIM(invoices.client_name))';
+
+        return '(CASE WHEN invoices.order_client_id IS NOT NULL THEN invoices.order_client_id ELSE COALESCE('
+            . "(SELECT MIN(order_clients.id) FROM order_clients WHERE LOWER(TRIM(order_clients.name)) = {$name}), "
+            . "-(SELECT MIN(same_name.id) FROM invoices AS same_name WHERE same_name.order_client_id IS NULL AND LOWER(TRIM(same_name.client_name)) = {$name})) END)";
+    }
+
+    /** The group an invoice belongs to, as a number: client, 202612 (month) or 1-3 (status). */
+    private static function groupKeySql(string $by): string
+    {
+        return match ($by) {
+            'client' => self::clientKeySql(),
+            'month' => "CAST(REPLACE(SUBSTR(invoices.invoice_date, 1, 7), '-', '') AS SIGNED)",
+            'status' => '(CASE ' . self::documentStatusSql() . " WHEN 'unpaid' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END)",
+        };
+    }
+
+    /**
+     * A (filtered) invoice query grouped by one of GROUPINGS. Clients and months: newest
+     * invoice first; status: Belum Bayar, DP, Lunas.
+     * Paging is per group, so a group's invoices are never split over two pages.
+     * Each entry: group_key, label, invoice_count, total, paid, invoices (newest first).
+     */
+    public static function paginateGrouped(Builder $query, string $by, int $perPage): LengthAwarePaginator
+    {
+        $key = self::groupKeySql($by);
+        $rows = (clone $query)->toBase()->reorder()
+            ->select(['invoices.id', 'invoices.invoice_date'])
+            ->selectRaw("{$key} AS group_key")
+            ->selectRaw(self::totalSql() . ' AS total')
+            ->selectRaw(self::paidSql() . ' AS paid');
+
+        $groups = DB::query()->fromSub($rows, 'grouped_invoices')
+            ->select('group_key')
+            ->selectRaw('COUNT(*) AS invoice_count, SUM(total) AS total, SUM(paid) AS paid')
+            ->groupBy('group_key')
+            ->orderByRaw($by === 'status' ? 'group_key' : 'MAX(invoice_date) DESC, MAX(id) DESC')
+            ->paginate($perPage);
+
+        $keys = $groups->getCollection()->map(fn ($group) => (int) $group->group_key)->all();
+        $invoices = $keys === [] ? collect() : (clone $query)->withAmounts()
+            ->selectRaw("{$key} AS group_key")
+            ->whereRaw("{$key} IN (" . implode(', ', $keys) . ')')
+            ->with(['settles:id,invoice_number', 'settledBy:id,invoice_number,settles_invoice_id'])
+            ->orderByDesc('invoice_date')->orderByDesc('id')
+            ->get()
+            ->groupBy(fn (self $invoice) => (int) $invoice->group_key);
+
+        return $groups->through(function ($group) use ($invoices, $by) {
+            $group->invoices = $invoices->get((int) $group->group_key, collect());
+            $newest = $group->invoices->first();
+            $group->label = match ($by) {
+                'client' => $newest?->client_name,
+                'month' => $newest?->invoice_date->translatedFormat('F Y'),
+                'status' => $newest?->status_label,
+            };
+
+            return $group;
+        });
     }
 
     // --- Accessors ---

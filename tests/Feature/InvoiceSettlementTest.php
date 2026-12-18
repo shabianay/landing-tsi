@@ -280,6 +280,81 @@ class InvoiceSettlementTest extends TestCase
         $this->assertLessThan(30, $many);
     }
 
+    public function test_invoice_list_can_be_grouped_per_client(): void
+    {
+        $other = OrderClient::create(['name' => 'Santika', 'address' => 'Surabaya']);
+        $dp = $this->invoice(2000000, 1000000, '2026-01-05');
+        $this->invoice(600000, 0, '2026-01-10', ['order_client_id' => $other->id, 'client_name' => 'Santika']);
+        $settlement = InvoiceSettlement::create($dp, today()->setDate(2026, 2, 20), 400000);
+        // Without a client link: joins the client with that name, or groups by name.
+        $loose = $this->invoice(100000, 100000, '2026-01-02', ['order_client_id' => null, 'client_name' => ' santika ']);
+        $this->invoice(50000, 0, '2025-12-01', ['order_client_id' => null, 'client_name' => 'Budi']);
+        $this->invoice(70000, 0, '2025-12-02', ['order_client_id' => null, 'client_name' => 'BUDI']);
+
+        $response = $this->get(route('admin.invoices.index', ['group' => 'client']))->assertOk()
+            ->assertSee('Kelompokkan per klien')->assertSee($loose->invoice_number);
+        $groups = $response->viewData('invoices');
+
+        $this->assertSame(3, $groups->total());
+        $this->assertSame(['Resha', 'Santika', 'BUDI'], $groups->map(fn ($g) => $g->invoices->first()->client_name)->all());
+        $this->assertSame([2, 2, 2], $groups->map(fn ($g) => $g->invoices->count())->all());
+        $this->assertSame([2, 2, 2], $groups->map(fn ($g) => (int) $g->invoice_count)->all());
+        $this->assertSame([$settlement->id, $dp->id], $groups[0]->invoices->pluck('id')->all(), 'newest first');
+        $this->assertEquals(2000000, $groups[0]->total, 'DP + pelunasan is one deal');
+        $this->assertEquals(1400000, $groups[0]->paid);
+        $this->assertEquals($response->viewData('totals')['total'], $groups->sum('total'));
+        $this->assertEquals($response->viewData('totals')['paid'], $groups->sum('paid'));
+
+        // Combines with the other filters.
+        $filtered = $this->get(route('admin.invoices.index', ['group' => 'client', 'status' => 'unpaid', 'q' => 'santika']))->assertOk()->viewData('invoices');
+        $this->assertCount(1, $filtered);
+        $this->assertCount(1, $filtered[0]->invoices);
+
+        $this->get(route('admin.invoices.index', ['group' => 'client', 'q' => 'tidak ada']))->assertOk()->assertSee('Belum ada invoice.');
+        $this->get(route('admin.invoices.index', ['group' => 'x']))->assertSessionHasErrors('group');
+    }
+
+    public function test_invoice_list_can_be_grouped_per_month_and_status(): void
+    {
+        $dp = $this->invoice(2000000, 1000000, '2026-01-05');
+        $unpaid = $this->invoice(600000, 0, '2026-01-31');
+        $settlement = InvoiceSettlement::create($dp, today()->setDate(2026, 2, 1), 1000000);
+        $old = $this->invoice(300000, 100000, '2025-12-31');
+
+        $months = $this->get(route('admin.invoices.index', ['group' => 'month']))->assertOk()->assertSee('Januari 2026')->assertSee('Resha')->viewData('invoices');
+        $this->assertSame(['Februari 2026', 'Januari 2026', 'Desember 2025'], $months->pluck('label')->all());
+        $this->assertSame([[$settlement->id], [$unpaid->id, $dp->id], [$old->id]], $months->map(fn ($g) => $g->invoices->pluck('id')->all())->all());
+        $this->assertEquals(1600000, $months[1]->total, 'a settled DP counts only what was paid on it');
+
+        $response = $this->get(route('admin.invoices.index', ['group' => 'status']))->assertOk();
+        $statuses = $response->viewData('invoices');
+        $this->assertSame(['Belum Bayar', 'DP', 'Lunas'], $statuses->pluck('label')->all());
+        $this->assertSame([[$unpaid->id], [$dp->id, $old->id], [$settlement->id]], $statuses->map(fn ($g) => $g->invoices->pluck('id')->all())->all());
+        foreach ([$months, $statuses] as $groups) {
+            $this->assertEquals($response->viewData('totals')['total'], $groups->sum('total'));
+            $this->assertEquals($response->viewData('totals')['paid'], $groups->sum('paid'));
+        }
+    }
+
+    public function test_grouped_list_pages_by_client_and_keeps_the_filter(): void
+    {
+        foreach (range(1, 12) as $n) {
+            $client = OrderClient::create(['name' => "Klien {$n}"]);
+            foreach ([1, 2] as $day) {
+                $this->invoice(100000, 0, sprintf('2026-%02d-%02d', $n, $day), ['order_client_id' => $client->id, 'client_name' => $client->name]);
+            }
+        }
+
+        $first = $this->get(route('admin.invoices.index', ['group' => 'client']))->assertOk()->viewData('invoices');
+        $this->assertCount(10, $first);
+        $this->assertSame(12, $first->total());
+        $this->assertStringContainsString('group=client', $first->nextPageUrl());
+
+        $second = $this->get($first->nextPageUrl())->assertOk()->viewData('invoices');
+        $this->assertSame(['Klien 2', 'Klien 1'], $second->map(fn ($g) => $g->invoices->first()->client_name)->all());
+        $this->assertSame([2, 2], $second->map(fn ($g) => $g->invoices->count())->all());
+    }
+
     public function test_existing_pairs_are_previewed_then_linked(): void
     {
         // A deal of 1.000.000: DP 500.000, then a second invoice that recorded the full price as paid.
