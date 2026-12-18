@@ -1,0 +1,2 @@
+{{-- Totals of one group of invoices. A DP + pelunasan pair counts as one deal. Expects $group. --}}
+{{ $group->invoice_count }} invoice · Tagihan <strong class="font-semibold text-dark-300">@rp($group->total)</strong> · Dibayar @rp($group->paid) · @if ($group->total - $group->paid > 0)<strong class="font-semibold text-red-700">Sisa @rp($group->total - $group->paid)</strong>@else<strong class="font-semibold text-emerald-700">Lunas</strong>@endif

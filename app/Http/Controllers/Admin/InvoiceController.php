@@ -39,7 +39,9 @@ class InvoiceController extends Controller
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(['paid', 'partial', 'unpaid'])],
             'q' => ['nullable', 'string', 'max:100'],
+            'group' => ['nullable', Rule::in(array_keys(Invoice::GROUPINGS))],
         ]);
+        $group = $filters['group'] ?? null;
 
         // Filtering, paging and totals all run in the database (amounts are SQL expressions).
         $query = Invoice::query();
@@ -52,9 +54,13 @@ class InvoiceController extends Controller
         }
 
         return view('admin.invoices.index', [
-            'invoices' => (clone $query)->withAmounts()
-                ->with(['settles:id,invoice_number', 'settledBy:id,invoice_number,settles_invoice_id'])
-                ->orderByDesc('invoice_date')->orderByDesc('id')->paginate(15)->withQueryString(),
+            // Either a page of invoices, or a page of groups (client, month, status) each with their invoices.
+            'invoices' => $group
+                ? Invoice::paginateGrouped($query, $group, 10)->withQueryString()
+                : (clone $query)->withAmounts()
+                    ->with(['settles:id,invoice_number', 'settledBy:id,invoice_number,settles_invoice_id'])
+                    ->orderByDesc('invoice_date')->orderByDesc('id')->paginate(15)->withQueryString(),
+            'groupBy' => $group,
             'filters' => $filters,
             'totals' => Invoice::summarize($query),
             // Old DP + pelunasan pairs not linked yet (the link disappears once none are left).
