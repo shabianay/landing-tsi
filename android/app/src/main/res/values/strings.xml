@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TSI Admin</string>
+    <string name="offline_title">Tidak bisa terhubung</string>
+    <string name="offline_body">Periksa koneksi internet Anda, lalu coba lagi.</string>
+    <string name="retry">Coba lagi</string>
+    <string name="yes">Ya</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Batal</string>
+    <string name="downloading">Mengunduh dokumen…</string>
+    <string name="download_failed">Dokumen gagal diunduh. Coba lagi.</string>
+    <string name="session_expired">Sesi berakhir. Silakan masuk lagi.</string>
+    <string name="saved_to_downloads">Tersimpan di folder Download: %1$s</string>
+    <string name="open_with">Buka atau bagikan</string>
+    <string name="no_app">Tidak ada aplikasi untuk membuka tautan ini.</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same tokens as tailwind.config.js / DESIGN.md. -->
+<resources>
+    <color name="ink">#0F1720</color>
+    <color name="slate">#415060</color>
+    <color name="ground">#F1F3F5</color>
+    <color name="brand">#3498DB</color>
+    <color name="link">#175E8F</color>
+</resources>
