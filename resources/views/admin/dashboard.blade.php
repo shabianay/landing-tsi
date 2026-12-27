@@ -74,10 +74,10 @@
             <h2 class="font-bold text-dark-300">Keuangan {{ now()->year }}</h2>
             <a href="{{ route('admin.financial.index') }}" class="text-sm font-semibold text-primary-700 hover:underline">Laporan lengkap</a>
         </div>
-        <dl class="grid grid-cols-3 gap-px bg-line">
-            <div class="flex flex-col-reverse bg-white px-5 py-3"><dt class="text-xs text-dark-100">Ditagihkan</dt><dd class="num font-display text-xl font-extrabold text-dark-300">@rp($money['billed'])</dd></div>
-            <div class="flex flex-col-reverse bg-white px-5 py-3"><dt class="text-xs text-dark-100">Uang masuk</dt><dd class="num font-display text-xl font-extrabold text-emerald-700">@rp($money['paid'])</dd></div>
-            <div class="flex flex-col-reverse bg-white px-5 py-3"><dt class="text-xs text-dark-100">Belum dibayar (tanpa DP)</dt><dd class="num font-display text-xl font-extrabold text-red-700">@rp($money['outstanding'])</dd></div>
+        <dl class="grid sm:grid-cols-3 gap-px bg-line">
+            <div class="flex items-baseline justify-between gap-3 bg-white px-5 py-3 sm:flex-col-reverse sm:items-stretch sm:justify-start sm:gap-0"><dt class="text-xs text-dark-100">Ditagihkan</dt><dd class="num font-display text-xl font-extrabold text-dark-300">@rp($money['billed'])</dd></div>
+            <div class="flex items-baseline justify-between gap-3 bg-white px-5 py-3 sm:flex-col-reverse sm:items-stretch sm:justify-start sm:gap-0"><dt class="text-xs text-dark-100">Uang masuk</dt><dd class="num font-display text-xl font-extrabold text-emerald-700">@rp($money['paid'])</dd></div>
+            <div class="flex items-baseline justify-between gap-3 bg-white px-5 py-3 sm:flex-col-reverse sm:items-stretch sm:justify-start sm:gap-0"><dt class="text-xs text-dark-100">Belum dibayar (tanpa DP)</dt><dd class="num font-display text-xl font-extrabold text-red-700">@rp($money['outstanding'])</dd></div>
         </dl>
         <div class="border-t border-line px-5 pb-4 pt-5">
             <p class="mb-3 text-xs text-dark-100">Uang masuk per bulan</p>
